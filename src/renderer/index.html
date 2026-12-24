@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no, maximum-scale=1.0" />
+    <title>中国象棋摆谱</title>
+    <meta name="description" content="中国象棋摆谱与回放工具，支持标准记谱、PGN/JSON 导入导出与记忆树分支管理" />
+
+    <!-- PWA / iOS 主屏幕 -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="theme-color" content="#8a5a2b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="象棋摆谱" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <style>
+      /* 去掉浏览器默认边距，避免 100vh 布局产生页面级滚动条 */
+      html, body, #root { height: 100%; margin: 0; padding: 0; }
+      body { overflow: hidden; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>
