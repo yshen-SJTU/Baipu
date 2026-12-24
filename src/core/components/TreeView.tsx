@@ -153,12 +153,13 @@ export default function TreeView({ game }: { game: Game }) {
         title={`跳到该分支末端（第 ${tip.step} 手）`}
         style={{
           display: 'flex', alignItems: 'center', gap: 5, padding: '2px 4px', borderRadius: 4,
-          cursor: 'pointer', background: isActive ? '#fff3cd' : 'transparent'
+          cursor: 'pointer', background: isActive ? '#fff3cd' : 'transparent',
+          flexWrap: 'nowrap', whiteSpace: 'nowrap', minWidth: 0
         }}
       >
-        <span style={{ fontSize: 10, color: '#c4b79a' }}>·</span>
-        <span style={{ fontWeight: isActive ? 700 : 500, color: '#5a4326' }}>第 {tip.step} 手</span>
-        <span style={{ fontSize: 11.5, color: '#8a7a5a' }}>{ent?.text ?? tip.notation}</span>
+        <span style={{ fontSize: 10, color: '#c4b79a', flexShrink: 0 }}>·</span>
+        <span style={{ fontWeight: isActive ? 700 : 500, color: '#5a4326', flexShrink: 0 }}>第 {tip.step} 手</span>
+        <span style={{ fontSize: 11.5, color: '#8a7a5a', flexShrink: 0 }}>{ent?.text ?? tip.notation}</span>
         {noteBadge(tipId)}
       </div>
     );
@@ -179,7 +180,8 @@ export default function TreeView({ game }: { game: Game }) {
           onClick={() => (nodeId ? switchToNode(nodeId) : jumpToStep(0))}
           style={{
             display: 'flex', alignItems: 'center', gap: 5, padding: '2px 4px', borderRadius: 4,
-            cursor: 'pointer', background: isActive ? '#fff3cd' : 'transparent'
+            cursor: 'pointer', background: isActive ? '#fff3cd' : 'transparent',
+            flexWrap: 'nowrap', whiteSpace: 'nowrap', minWidth: 0
           }}
         >
           <button
@@ -193,12 +195,12 @@ export default function TreeView({ game }: { game: Game }) {
           >
             {tree.lines.length < 2 ? '·' : isCollapsed ? '▸' : '▾'}
           </button>
-          <span style={{ fontWeight: isActive ? 700 : 600, color: '#5a4326' }}>
+          <span style={{ fontWeight: isActive ? 700 : 600, color: '#5a4326', flexShrink: 0 }}>
             {nodeId ? `第 ${node!.step} 手` : '初始局面'}
           </span>
-          {nodeId && <span style={{ fontSize: 11.5, color: '#8a7a5a' }}>{ent?.text ?? node!.notation}</span>}
+          {nodeId && <span style={{ fontSize: 11.5, color: '#8a7a5a', flexShrink: 0 }}>{ent?.text ?? node!.notation}</span>}
           {tree.lines.length > 1 && (
-            <span style={{ fontSize: 10, color: '#7048e8' }} title="此处分叉">⑂ {tree.lines.length} 条分支</span>
+            <span style={{ fontSize: 10, color: '#7048e8', flexShrink: 0 }} title="此处分叉">⑂ {tree.lines.length} 条分支</span>
           )}
           {noteBadge(key)}
         </div>
@@ -262,7 +264,7 @@ export default function TreeView({ game }: { game: Game }) {
       <div
         ref={listRef}
         style={{
-          maxHeight: 340, overflow: 'auto', border: '1px solid #e2e2e2', borderRadius: 6,
+          height: 280, overflow: 'auto', border: '1px solid #e2e2e2', borderRadius: 6,
           padding: '8px 10px', background: '#fcfcfc', fontSize: 12.5
         }}
       >
