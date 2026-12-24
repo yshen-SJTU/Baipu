@@ -258,7 +258,7 @@ export default function MoveList({ game }: { game: Game }) {
       <div
         ref={listRef}
         style={{
-          maxHeight: 460, overflow: 'auto', border: '1px solid #e2e2e2', borderRadius: 6,
+          height: 320, overflowY: 'auto', overflowX: 'hidden', border: '1px solid #e2e2e2', borderRadius: 6,
           padding: '10px 14px 14px 10px', background: '#fcfcfc', boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.04)'
         }}
       >
