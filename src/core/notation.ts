@@ -71,6 +71,9 @@ function isFront(piece: Piece, sibling: Piece, camp: Camp) {
   return camp === 'red' ? piece.pos.y < sibling.pos.y : piece.pos.y > sibling.pos.y;
 }
 
+/** 进/退 用「步数」表示的棋子；其余（马、相/象、士/仕）用目标纵线号 */
+const STEP_COUNT_PIECES: PieceType[] = ['车', '炮', '兵', '卒', '将', '帅'];
+
 function formatChinese(ctx: MoveContext): string {
   const { piece, captured, from, to, piecesBefore } = ctx;
   const camp = piece.camp;
@@ -81,6 +84,7 @@ function formatChinese(ctx: MoveContext): string {
   // 红方向前为 y 减小，黑方向前为 y 增大
   const forward = camp === 'red' ? -1 : 1;
   const moveType = Math.sign(dy) === forward ? '进' : '退';
+  const usesSteps = STEP_COUNT_PIECES.includes(ch);
 
   const siblings = piecesBefore.filter(
     p => p.camp === camp && p.type === piece.type && p.pos.x === from.x && p.id !== piece.id
@@ -90,25 +94,24 @@ function formatChinese(ctx: MoveContext): string {
     ? (isFront(piece, siblings[0], camp) ? '前' : '后')
     : '';
 
+  // 纵向：车/炮/兵/卒/帅/将 写移动步数；马/相/象/士/仕 写目标纵线号
+  const verticalNum = usesSteps
+    ? rankChar(camp, steps)
+    : fileChar(camp, fileNumber(to, camp));
+
   let body: string;
   if (horizontal) {
+    // 平 一律写目标纵线号
+    const targetFile = fileChar(camp, fileNumber(to, camp));
     if (ambiguous) {
-      body = `${prefix}${ch}平${rankChar(camp, rankNumber(to, camp))}`;
+      body = `${prefix}${ch}平${targetFile}`;
     } else {
-      body = `${ch}${fileChar(camp, fileNumber(from, camp))}平${fileChar(camp, fileNumber(to, camp))}`;
+      body = `${ch}${fileChar(camp, fileNumber(from, camp))}平${targetFile}`;
     }
   } else if (ambiguous) {
-    // 前/后 用步数表示
-    body = `${prefix}${ch}${moveType}${rankChar(camp, steps)}`;
-  } else if (['马', '相', '象', '士', '仕'].includes(ch)) {
-    // 马相士仕 用目标纵线
-    body = `${ch}${fileChar(camp, fileNumber(from, camp))}${moveType}${fileChar(camp, fileNumber(to, camp))}`;
-  } else if (['兵', '卒'].includes(ch)) {
-    // 兵卒 用步数表示
-    body = `${ch}${fileChar(camp, fileNumber(from, camp))}${moveType}${rankChar(camp, steps)}`;
+    body = `${prefix}${ch}${moveType}${verticalNum}`;
   } else {
-    // 车炮将帅 用目标行数
-    body = `${ch}${fileChar(camp, fileNumber(from, camp))}${moveType}${rankChar(camp, rankNumber(to, camp))}`;
+    body = `${ch}${fileChar(camp, fileNumber(from, camp))}${moveType}${verticalNum}`;
   }
 
   if (captured) {
@@ -314,15 +317,6 @@ export function parseNotation(
   let camp: Camp = 'red';
   let skipped = 0;
 
-  const frontMost = (list: Piece[]) =>
-    camp === 'red'
-      ? [...list].sort((a, b) => a.pos.y - b.pos.y)[0]
-      : [...list].sort((a, b) => b.pos.y - a.pos.y)[0];
-  const backMost = (list: Piece[]) =>
-    camp === 'red'
-      ? [...list].sort((a, b) => b.pos.y - a.pos.y)[0]
-      : [...list].sort((a, b) => a.pos.y - b.pos.y)[0];
-
   for (let idx = 0; idx < tokens.length; idx++) {
     const token = tokens[idx];
 
@@ -365,15 +359,29 @@ export function parseNotation(
 
     let candidates = pieces.filter(p => p.camp === camp && p.type === pieceType);
     if (prefix) {
-      const pick = prefix === '前' ? frontMost(candidates) : backMost(candidates);
-      candidates = pick ? [pick] : [];
+      // 前/后 仅用于同一纵线上的同类型棋子：按纵线分组，取每组最前/最后的棋子
+      const groups = new Map<number, Piece[]>();
+      for (const p of candidates) {
+        const arr = groups.get(p.pos.x) ?? [];
+        arr.push(p);
+        groups.set(p.pos.x, arr);
+      }
+      const picked: Piece[] = [];
+      for (const arr of groups.values()) {
+        if (arr.length < 2) continue;
+        const sorted = [...arr].sort((a, b) =>
+          camp === 'red' ? a.pos.y - b.pos.y : b.pos.y - a.pos.y
+        );
+        picked.push(prefix === '前' ? sorted[0] : sorted[sorted.length - 1]);
+      }
+      candidates = picked;
     } else if (fromFile !== undefined) {
       candidates = candidates.filter(p => fileNumber(p.pos, camp) === fromFile);
     }
 
     const forwardSign = camp === 'red' ? -1 : 1;
-    const useSteps = !!prefix || ['兵', '卒'].includes(pieceType);
-    const useFile = !useSteps && ['马', '相', '象', '士', '仕'].includes(pieceType);
+    // 进/退：车/炮/兵/卒/帅/将 用步数；马/相/象/士/仕 用目标纵线号
+    const useSteps = STEP_COUNT_PIECES.includes(pieceType);
 
     let applied: { from: Pos; to: Pos; piece: Piece } | null = null;
 
@@ -393,20 +401,16 @@ export function parseNotation(
 
           if (moveType === '平') {
             if (!horizontal) continue;
-            if (toNum !== undefined) {
-              const expect = prefix ? rankNumber(to, camp) : fileNumber(to, camp);
-              if (expect !== toNum) continue;
-            }
+            // 平 一律按目标纵线号校验
+            if (toNum !== undefined && fileNumber(to, camp) !== toNum) continue;
           } else if (moveType === '进' || moveType === '退') {
             if (horizontal) continue;
             if (moveType === '进' && !isForward) continue;
             if (moveType === '退' && isForward) continue;
             if (useSteps) {
               if (toNum !== undefined && Math.abs(dy) !== toNum) continue;
-            } else if (useFile) {
-              if (toNum !== undefined && fileNumber(to, camp) !== toNum) continue;
             } else {
-              if (toNum !== undefined && rankNumber(to, camp) !== toNum) continue;
+              if (toNum !== undefined && fileNumber(to, camp) !== toNum) continue;
             }
           }
           applied = { from: { ...p.pos }, to, piece: p };
