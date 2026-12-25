@@ -5,9 +5,13 @@
 
 [中文](./README.md)
 
+![Application interface screenshot](./docs/interface.png)
+
 ---
 
 ## Feature Overview
+
+> Interface guide: the top toolbar handles main-line export and memory tree import/export; the left side holds the board (with zoom and turn info); the right side stacks the notation style switcher, the move list (with undo/redo), and the memory tree (with annotations and expand/collapse).
 
 ### 1. Full Chinese chess rules engine
 
