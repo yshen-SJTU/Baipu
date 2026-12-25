@@ -26,14 +26,14 @@
 | Western | `RH2E2`、`Ng0e2` | Red in uppercase, black in lowercase |
 | Coordinate | `炮8,1→5,1`、`马1,10→2,8` | Row/column coordinates with capture marker |
 
-Switching a style instantly regenerates the entire record, including every branch in the memory tree.
+Switching a style instantly regenerates the entire record, including every branch in the memory tree. Exporting PGN / notation text follows the current style, and filenames are tagged with the style (`cn`/`iccs`/`en`/`coord`). Import automatically recognizes Chinese/ICCS/Western/Coordinate formats.
 
 ### 3. Memory tree (branch study)
 
 - Playing a different move in the same position automatically creates a **parallel branch**; existing branches are never overwritten
 - The tree is organized as root → fork point → branch tips, one branch per row
 - Fork points are marked with `⑂ N 条分支`; the move list shows the same `⑂` indicator
-- **Expand all / Collapse all** controls
+- **Expand / Collapse all** as a single toggle button that switches label based on current state
 - Click any row to jump directly to that position
 - Fixed-height panel: scrolls vertically when content overflows, and horizontally when it exceeds the width; the panel grows with the window height (including OS fullscreen)
 
@@ -59,19 +59,22 @@ On game over the board shows a result overlay, and the outcome is written into e
 
 | Format | Direction | Notes |
 |---|---|---|
-| JSON | Export / Import | Preserves every node, the branch structure, annotations, notation style and current position |
-| PGN | Export | Standard tag headers plus notation body |
-| Notation text | Export / Import | Plain-text record; Chinese notation is parsed and replayed on import |
+| JSON | Export / Import | Preserves every node, the branch structure, annotations, notation style and current position; export filenames are tagged with the style (`cn`/`iccs`/`en`/`coord`) |
+| PGN | Export | Standard tag headers plus notation body, following the current notation style |
+| Notation text | Export / Import | Plain-text record; supports Chinese/ICCS/Western/Coordinate formats with automatic recognition on import |
 
+- Exporting PGN / notation text contains only the main line; exporting the memory tree JSON contains all branches and annotations
 - Importing Chinese notation works by **enumerating legal moves to infer coordinates**, correctly handling forward/back/sideways moves, captures, front/back disambiguation, and same-file ambiguity
 - Backwards compatible with legacy linear-record JSON
 
 ### 7. Extras
 
 - **Autosave**: the record and annotations are written to `localStorage` and restored on next launch
+- **Unsaved changes prompt**: closing or resetting the board shows different confirmations depending on whether there are unsaved moves
+- **Sound effects**: synthesized sounds for move, capture, and check; audio context is unlocked on first interaction
 - **Board zoom**: 50 % – 200 %; click the percentage to reset to 100 %
 - **Adaptive height**: the record and memory tree panels grow with the window height (including OS fullscreen)
-- **Undo / redo**: step backward and forward
+- **Undo / redo**: step backward and forward; buttons are hand gestures 👈 / 👉 and widened to avoid wrapping
 - **Click-to-jump**: click any move in the record to jump to that position
 - **Responsive layout**: narrow screens (iPad portrait / phone) switch to a stacked layout
 - **PWA support**: installable to the iPad / phone home screen and usable offline (Service Worker cache)
@@ -172,6 +175,7 @@ src/
 │   ├── status.ts            # Game-over detection: checkmate, stalemate, draw
 │   ├── notation.ts          # Notation generation for four styles + Chinese notation parser
 │   ├── tree.ts              # Memory tree construction, branch traversal, annotation hierarchy
+│   ├── sound.ts             # Synthesized sound effects (move/capture/check)
 │   ├── useGame.ts           # Game state management hook
 │   └── components/
 │       ├── ChessBoard.tsx   # Board rendering and interaction
@@ -190,7 +194,7 @@ src/
 | Select / move | Left click |
 | Deselect | Click the same piece again |
 | Jump to a position | Click any row in the move list or memory tree |
-| Undo / redo | ◀ / ▶ buttons next to the record |
+| Undo / redo | 👈 / 👉 buttons next to the record |
 | Reset zoom | Click the percentage in the board toolbar |
 | Fullscreen | Use the OS window fullscreen (macOS green button / double-click title bar, Windows F11) |
 
