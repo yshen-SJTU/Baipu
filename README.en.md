@@ -35,7 +35,7 @@ Switching a style instantly regenerates the entire record, including every branc
 - Fork points are marked with `⑂ N 条分支`; the move list shows the same `⑂` indicator
 - **Expand all / Collapse all** controls
 - Click any row to jump directly to that position
-- Fixed-height panel: scrolls vertically when content overflows, and horizontally when it exceeds the width
+- Fixed-height panel: scrolls vertically when content overflows, and horizontally when it exceeds the width; the panel grows with the window height (including OS fullscreen)
 
 ### 4. Node annotations (checkpoints)
 
@@ -70,7 +70,7 @@ On game over the board shows a result overlay, and the outcome is written into e
 
 - **Autosave**: the record and annotations are written to `localStorage` and restored on next launch
 - **Board zoom**: 50 % – 200 %; click the percentage to reset to 100 %
-- **Fullscreen mode**: one-click enter / exit
+- **Adaptive height**: the record and memory tree panels grow with the window height (including OS fullscreen)
 - **Undo / redo**: step backward and forward
 - **Click-to-jump**: click any move in the record to jump to that position
 - **Responsive layout**: narrow screens (iPad portrait / phone) switch to a stacked layout
@@ -192,7 +192,7 @@ src/
 | Jump to a position | Click any row in the move list or memory tree |
 | Undo / redo | ◀ / ▶ buttons next to the record |
 | Reset zoom | Click the percentage in the board toolbar |
-| Toggle fullscreen | "Fullscreen" button in the top toolbar |
+| Fullscreen | Use the OS window fullscreen (macOS green button / double-click title bar, Windows F11) |
 
 ---
 

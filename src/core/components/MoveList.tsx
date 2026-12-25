@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { NotationStyle, NOTATION_STYLE_LABELS } from '../notation';
 
 interface Game {
@@ -15,40 +15,33 @@ interface Game {
   notationStyle: NotationStyle;
   setNotationStyle: (s: NotationStyle) => void;
   addCheckpoint: (label?: string) => { checkpoint: any; duplicated: boolean };
-  exportGame: () => any;
-  importGame: (data: any) => void;
-  importNotation: (text: string) => void;
 }
 
 const STYLES: NotationStyle[] = ['chinese', 'iccs', 'western', 'coord'];
 
-/** 文件夹（加载）图标 */
-const IconOpen = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-    strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1H3V7z" />
-    <path d="M3 10h18l-2 8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2l-0-8z" />
-  </svg>
+/** 回退一步：👈 手势 */
+const IconUndo = () => (
+  <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1, display: 'inline-block' }}>👈</span>
 );
 
-/** 磁盘（保存）图标 */
-const IconSave = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-    strokeLinecap="round" strokeLinejoin="round">
-    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-    <path d="M17 21v-8H7v8" />
-    <path d="M7 3v5h8" />
-  </svg>
+/** 前进一步：👉 手势 */
+const IconRedo = () => (
+  <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1, display: 'inline-block' }}>👉</span>
 );
 
-export default function MoveList({ game }: { game: Game }) {
+/** 前进后退按钮样式：宽扁造型，便于点击 */
+const NAV_BTN: React.CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  width: 84, height: 30, padding: '0 8px', cursor: 'pointer',
+  border: '1px solid #d9c9a3', borderRadius: 5, background: '#fff',
+  color: '#5a4326', whiteSpace: 'nowrap', flexShrink: 0
+};
+
+export default function MoveList({ game, height = 320 }: { game: Game; height?: number }) {
   const {
     nodes, nodeNotations, childIndex, viewLine, currentId, currentStep,
-    jumpToStep, undo, redo, notationStyle, setNotationStyle,
-    exportGame, importGame, importNotation
+    jumpToStep, undo, redo, notationStyle, setNotationStyle
   } = game;
-  const [savedHint, setSavedHint] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLDivElement>(null);
 
@@ -63,83 +56,6 @@ export default function MoveList({ game }: { game: Game }) {
       c.scrollTop = top - c.clientHeight / 2 + a.offsetHeight / 2;
     }
   }, [currentStep, currentId, viewLine.length, nodes]);
-
-  /** 尚未落子时不允许保存（无棋谱可存） */
-  const canSave = currentStep > 0;
-
-  /** 保存到文件：优先弹出系统「另存为」，不支持时回退为下载 */
-  const saveToFile = async () => {
-    if (!canSave) return;
-    const data = JSON.stringify(exportGame(), null, 2);
-    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-    const suggested = `xiangqi-${stamp}.json`;
-    const picker = (window as any).showSaveFilePicker;
-    if (typeof picker === 'function') {
-      try {
-        const handle = await picker({
-          suggestedName: suggested,
-          types: [{ description: '象棋棋谱 JSON', accept: { 'application/json': ['.json'] } }]
-        });
-        const writable = await handle.createWritable();
-        await writable.write(data);
-        await writable.close();
-        setSavedHint(`已保存：${handle.name}`);
-        window.setTimeout(() => setSavedHint(''), 2600);
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-        // 其他异常 → 回退为下载
-      }
-    }
-
-    // iPad / iOS Safari：不支持下载 Blob，改用系统分享面板导出到「文件」
-    const file = new File([data], suggested, { type: 'application/json' });
-    const nav = navigator as any;
-    if (nav.canShare?.({ files: [file] }) && typeof nav.share === 'function') {
-      try {
-        await nav.share({ files: [file], title: '象棋棋谱' });
-        setSavedHint('已导出，请在分享面板选择「存储到文件」');
-        window.setTimeout(() => setSavedHint(''), 2600);
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-
-    // 最后的兜底：直接下载（桌面浏览器 / Chrome on iPad）
-    const blob = new Blob([data], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = suggested;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setSavedHint(`已下载：${suggested}`);
-    window.setTimeout(() => setSavedHint(''), 2600);
-  };
-
-  /** 从文件加载棋谱 */
-  const onLoadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? '');
-      try {
-        if (file.name.toLowerCase().endsWith('.json')) {
-          importGame(JSON.parse(text));
-        } else {
-          importNotation(text);
-        }
-        setSavedHint(`已加载：${file.name}`);
-      } catch {
-        setSavedHint('加载失败：文件格式不支持');
-      }
-      window.setTimeout(() => setSavedHint(''), 2600);
-    };
-    reader.readAsText(file);
-  };
 
   /** 单个着法单元格 */
   const renderCell = (id: string, index: number) => {
@@ -222,43 +138,33 @@ export default function MoveList({ game }: { game: Game }) {
       </div>
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 8, alignItems: 'center' }}>
-        <button
-          onClick={() => fileRef.current?.click()}
-          title="从文件加载棋谱（.json / .pgn / 记谱文本）"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-        >
-          <IconOpen /> 加载
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".json,.pgn,.txt,application/json,text/plain"
-          onChange={onLoadFile}
-          style={{ display: 'none' }}
-        />
-        <button
-          onClick={saveToFile}
-          disabled={!canSave}
-          title={canSave ? '把完整棋谱保存到文件（可指定文件名与位置）' : '尚未开始下棋，暂无可保存的棋谱'}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 4,
-            opacity: canSave ? 1 : 0.45,
-            cursor: canSave ? 'pointer' : 'not-allowed'
-          }}
-        >
-          <IconSave /> 保存
-        </button>
-        <span style={{ color: savedHint ? '#c47b17' : '#888', fontSize: 11, flex: 1 }}>
-          {savedHint || '点击着法可跳转'}
+        <span style={{ color: '#888', fontSize: 11, flex: 1 }}>
+          点击着法可跳转
         </span>
-        <button onClick={undo} title="回退一步">◀</button>
-        <button onClick={redo} title="前进一步">▶</button>
+        <button
+          onClick={undo}
+          disabled={currentStep === 0}
+          title="回退一步：回到上一手"
+          style={{ ...NAV_BTN, gap: 4, opacity: currentStep === 0 ? 0.4 : 1, cursor: currentStep === 0 ? 'not-allowed' : 'pointer' }}
+        >
+          <IconUndo />
+          <span style={{ fontSize: 12 }}>上一步</span>
+        </button>
+        <button
+          onClick={redo}
+          disabled={currentStep >= viewLine.length}
+          title="前进一步：走到下一手"
+          style={{ ...NAV_BTN, gap: 4, opacity: currentStep >= viewLine.length ? 0.4 : 1, cursor: currentStep >= viewLine.length ? 'not-allowed' : 'pointer' }}
+        >
+          <span style={{ fontSize: 12 }}>下一步</span>
+          <IconRedo />
+        </button>
       </div>
 
       <div
         ref={listRef}
         style={{
-          height: 320, overflowY: 'auto', overflowX: 'hidden', border: '1px solid #e2e2e2', borderRadius: 6,
+          height, overflowY: 'auto', overflowX: 'hidden', border: '1px solid #e2e2e2', borderRadius: 6,
           padding: '10px 14px 14px 10px', background: '#fcfcfc', boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.04)'
         }}
       >

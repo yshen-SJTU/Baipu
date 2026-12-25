@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Pos } from '../types';
-import { legalTargets } from '../rules';
+import { applyMove, isInCheck, isLegalMove, legalTargets } from '../rules';
+import { playMoveSound, playCaptureSound, playCheckSound } from '../sound';
 import PieceGlyph from './PieceGlyph';
 
 interface Game {
@@ -50,14 +51,25 @@ export default function ChessBoard({ game }: { game: Game }) {
 
   const cellW = 52 * scale;
   const cellH = 54 * scale;
-  const pad = 44 * scale;
-  const boardW = pad * 2 + 8 * cellW;
-  const boardH = pad * 2 + 9 * cellH;
+  /** 横向与纵向留白分开：纵向加高，避免上下两侧的纵线号贴边 */
+  const padX = 44 * scale;
+  const padY = 64 * scale;
+  const boardW = padX * 2 + 8 * cellW;
+  const boardH = padY * 2 + 9 * cellH;
   const pieceSize = 42 * scale;
   /** 纵线号相对首末线的偏移，需大于棋子半径以免遮挡 */
-  const fileOffset = 34 * scale;
+  const fileOffset = 40 * scale;
 
   const lastMove = currentStep > 0 ? moves[currentStep - 1] : undefined;
+
+  /** 将军提示：出现将军时在棋盘中间短暂展示「将军」印章 */
+  const [checkFlash, setCheckFlash] = useState(false);
+  useEffect(() => {
+    if (!checkedCamp) return;
+    setCheckFlash(true);
+    const timer = window.setTimeout(() => setCheckFlash(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [checkedCamp, currentStep]);
 
 
   const selectedPiece = useMemo(
@@ -90,7 +102,17 @@ export default function ChessBoard({ game }: { game: Game }) {
         return;
       }
       const fromPiece = pieces.find((p: any) => p.pos.x === selected.x && p.pos.y === selected.y);
-      if (fromPiece && fromPiece.camp === currentPlayer && makeMove(selected, pos)) {
+      // 先同步校验合法性再落子：makeMove 内部依赖 setState 更新，返回值不可靠
+      if (fromPiece && fromPiece.camp === currentPlayer && isLegalMove(pieces, fromPiece, pos)) {
+        const captured = !!piece;
+        // 在落子前的局面上模拟一步，判断是否形成将军
+        const next = applyMove(pieces, fromPiece, pos);
+        const opponent = fromPiece.camp === 'red' ? 'black' : 'red';
+        const givesCheck = isInCheck(next, opponent);
+        makeMove(selected, pos);
+        if (captured) playCaptureSound();
+        if (givesCheck) playCheckSound(captured ? 0.12 : 0);
+        else if (!captured) playMoveSound();
         return;
       }
       // 点击己方其他棋子 → 改选该子；点击非法目标 → 保持选中
@@ -189,26 +211,26 @@ export default function ChessBoard({ game }: { game: Game }) {
         <svg width={boardW} height={boardH} style={{ position: 'absolute', left: 0, top: 0 }}>
           <g stroke="#6b4a20" strokeWidth={1.1} fill="none">
             {Array.from({ length: 10 }).map((_, i) => (
-              <line key={`h${i}`} x1={pad} y1={pad + i * cellH} x2={pad + 8 * cellW} y2={pad + i * cellH} />
+              <line key={`h${i}`} x1={padX} y1={padY + i * cellH} x2={padX + 8 * cellW} y2={padY + i * cellH} />
             ))}
-            <line x1={pad} y1={pad} x2={pad} y2={pad + 9 * cellH} />
-            <line x1={pad + 8 * cellW} y1={pad} x2={pad + 8 * cellW} y2={pad + 9 * cellH} />
+            <line x1={padX} y1={padY} x2={padX} y2={padY + 9 * cellH} />
+            <line x1={padX + 8 * cellW} y1={padY} x2={padX + 8 * cellW} y2={padY + 9 * cellH} />
             {Array.from({ length: 7 }).map((_, i) => (
               <g key={`v${i + 1}`}>
-                <line x1={pad + (i + 1) * cellW} y1={pad} x2={pad + (i + 1) * cellW} y2={pad + 4 * cellH} />
-                <line x1={pad + (i + 1) * cellW} y1={pad + 5 * cellH} x2={pad + (i + 1) * cellW} y2={pad + 9 * cellH} />
+                <line x1={padX + (i + 1) * cellW} y1={padY} x2={padX + (i + 1) * cellW} y2={padY + 4 * cellH} />
+                <line x1={padX + (i + 1) * cellW} y1={padY + 5 * cellH} x2={padX + (i + 1) * cellW} y2={padY + 9 * cellH} />
               </g>
             ))}
-            <line x1={pad + 3 * cellW} y1={pad} x2={pad + 5 * cellW} y2={pad + 2 * cellH} />
-            <line x1={pad + 5 * cellW} y1={pad} x2={pad + 3 * cellW} y2={pad + 2 * cellH} />
-            <line x1={pad + 3 * cellW} y1={pad + 7 * cellH} x2={pad + 5 * cellW} y2={pad + 9 * cellH} />
-            <line x1={pad + 5 * cellW} y1={pad + 7 * cellH} x2={pad + 3 * cellW} y2={pad + 9 * cellH} />
+            <line x1={padX + 3 * cellW} y1={padY} x2={padX + 5 * cellW} y2={padY + 2 * cellH} />
+            <line x1={padX + 5 * cellW} y1={padY} x2={padX + 3 * cellW} y2={padY + 2 * cellH} />
+            <line x1={padX + 3 * cellW} y1={padY + 7 * cellH} x2={padX + 5 * cellW} y2={padY + 9 * cellH} />
+            <line x1={padX + 5 * cellW} y1={padY + 7 * cellH} x2={padX + 3 * cellW} y2={padY + 9 * cellH} />
           </g>
 
           <g stroke="#6b4a20" strokeWidth={1.1}>
             {MARK_POSITIONS.map(({ x, y }) => {
-              const cx = pad + x * cellW;
-              const cy = pad + y * cellH;
+              const cx = padX + x * cellW;
+              const cy = padY + y * cellH;
               const g = 7 * scale;
               const off = 4 * scale;
               const corner = (sx: number, sy: number) => (
@@ -225,11 +247,11 @@ export default function ChessBoard({ game }: { game: Game }) {
             })}
           </g>
 
-          <text x={pad + 2.4 * cellW} y={pad + 4.5 * cellH} textAnchor="middle" dominantBaseline="central"
+          <text x={padX + 2.4 * cellW} y={padY + 4.5 * cellH} textAnchor="middle" dominantBaseline="central"
             fontSize={26 * scale} fontFamily="'STKaiti','KaiTi',serif" fill="#6b4a20" letterSpacing={8 * scale}>
             楚河
           </text>
-          <text x={pad + 5.6 * cellW} y={pad + 4.5 * cellH} textAnchor="middle" dominantBaseline="central"
+          <text x={padX + 5.6 * cellW} y={padY + 4.5 * cellH} textAnchor="middle" dominantBaseline="central"
             fontSize={26 * scale} fontFamily="'STKaiti','KaiTi',serif" fill="#6b4a20" letterSpacing={8 * scale}>
             汉界
           </text>
@@ -238,9 +260,9 @@ export default function ChessBoard({ game }: { game: Game }) {
           <g fontSize={15 * scale} textAnchor="middle" dominantBaseline="central"
             fontFamily="'STKaiti','KaiTi',serif" fill="#8a6a3a">
             {RED_FILES.map((label, i) => {
-              const x = pad + (8 - i) * cellW;
+              const x = padX + (8 - i) * cellW;
               return (
-                <text key={`red-${label}`} x={x} y={pad + 9 * cellH + fileOffset}>
+                <text key={`red-${label}`} x={x} y={padY + 9 * cellH + fileOffset}>
                   {label}
                 </text>
               );
@@ -248,9 +270,9 @@ export default function ChessBoard({ game }: { game: Game }) {
           </g>
           <g fontSize={15 * scale} textAnchor="middle" dominantBaseline="central" fill="#8a6a3a">
             {BLACK_FILES.map((label, i) => {
-              const x = pad + i * cellW;
+              const x = padX + i * cellW;
               return (
-                <text key={`black-${label}`} x={x} y={pad - fileOffset}>
+                <text key={`black-${label}`} x={x} y={padY - fileOffset}>
                   {label}
                 </text>
               );
@@ -267,8 +289,8 @@ export default function ChessBoard({ game }: { game: Game }) {
                 onClick={() => handleClick(x, y)}
                 style={{
                   position: 'absolute',
-                  left: pad + x * cellW - cellW / 2,
-                  top: pad + y * cellH - cellH / 2,
+                  left: padX + x * cellW - cellW / 2,
+                  top: padY + y * cellH - cellH / 2,
                   width: cellW,
                   height: cellH,
                   cursor: 'pointer'
@@ -286,8 +308,8 @@ export default function ChessBoard({ game }: { game: Game }) {
               key={`t-${t.x}-${t.y}`}
               style={{
                 position: 'absolute',
-                left: pad + t.x * cellW,
-                top: pad + t.y * cellH,
+                left: padX + t.x * cellW,
+                top: padY + t.y * cellH,
                 transform: 'translate(-50%,-50%)',
                 width: pieceSize, height: pieceSize,
                 borderRadius: '50%',
@@ -319,8 +341,8 @@ export default function ChessBoard({ game }: { game: Game }) {
             onClick={(e: React.MouseEvent) => { e.stopPropagation(); handleClick(p.pos.x, p.pos.y); }}
             style={{
               position: 'absolute',
-              left: pad + p.pos.x * cellW,
-              top: pad + p.pos.y * cellH,
+              left: padX + p.pos.x * cellW,
+              top: padY + p.pos.y * cellH,
               transform: 'translate(-50%, -50%)',
               cursor: 'pointer'
             }}
@@ -339,6 +361,34 @@ export default function ChessBoard({ game }: { game: Game }) {
           </div>
         ))}
 
+        {/* 将军提示：棋盘中央短暂弹出「将军」印章 */}
+        {checkedCamp && checkFlash && (
+          <div style={{
+            position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            pointerEvents: 'none', zIndex: 5
+          }}>
+            <svg
+              width={200 * scale} height={200 * scale} viewBox="0 0 220 220"
+              style={{ animation: 'check-pop 1.8s ease-out forwards', filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.25))' }}
+            >
+              <circle cx="110" cy="110" r="104" fill="rgba(255,246,220,0.9)" />
+              <circle cx="110" cy="110" r="88" fill="#fffaf0" stroke="#b3271b" strokeWidth="7" />
+              <circle cx="110" cy="110" r="76" fill="none" stroke="#b3271b" strokeWidth="2"
+                strokeDasharray="6 5" opacity="0.65" />
+              <text x="110" y="108" textAnchor="middle" dominantBaseline="central"
+                fontSize="62" fontWeight="700" letterSpacing="4"
+                fontFamily="'STKaiti','KaiTi','Songti SC',serif" fill="#b3271b">
+                将军
+              </text>
+              <text x="110" y="160" textAnchor="middle" dominantBaseline="central"
+                fontSize="14" letterSpacing="5"
+                fontFamily="'STKaiti','KaiTi',serif" fill="#c94a3a">
+                CHECK
+              </text>
+            </svg>
+          </div>
+        )}
+
         {/* 终局遮罩 */}
         {status.result && (
           <div style={{
@@ -353,7 +403,9 @@ export default function ChessBoard({ game }: { game: Game }) {
             }}>
               {status.result === 'draw' ? '和 棋' : status.result === 'red_win' ? '红方胜' : '黑方胜'}
             </div>
-            <div style={{ fontSize: 15, color: '#7a6a52', letterSpacing: 2 }}>{status.reason}</div>
+            {status.reason && status.reason !== '将死' && (
+              <div style={{ fontSize: 15, color: '#7a6a52', letterSpacing: 2 }}>{status.reason}</div>
+            )}
           </div>
         )}
       </div>

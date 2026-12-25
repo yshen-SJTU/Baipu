@@ -16,7 +16,7 @@ interface Game {
 
 const ROOT = '__root__';
 
-export default function TreeView({ game }: { game: Game }) {
+export default function TreeView({ game, height = 280 }: { game: Game; height?: number }) {
   const {
     nodes, nodeNotations, childIndex, currentId, switchToNode, jumpToStep,
     checkpoints, addCheckpoint, renameCheckpoint, removeCheckpoint
@@ -215,6 +215,8 @@ export default function TreeView({ game }: { game: Game }) {
   };
 
   const totalMoves = Object.keys(nodes).length;
+  /** 所有分叉是否都已折叠，用于决定展开/折叠按钮的文字与动作 */
+  const allCollapsed = forkIds.length > 0 && forkIds.every(id => collapsed.has(id));
 
   return (
     <div style={{ marginTop: 16 }}>
@@ -224,16 +226,16 @@ export default function TreeView({ game }: { game: Game }) {
           {totalMoves} 手 · {forkIds.length} 处分叉
         </span>
         <button
-          onClick={() => setCollapsed(new Set())}
-          style={{ marginLeft: 'auto', fontSize: 11, padding: '2px 8px', cursor: 'pointer' }}
+          onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(forkIds))}
+          disabled={forkIds.length === 0}
+          title={allCollapsed ? '展开全部分支' : '折叠全部分支'}
+          style={{
+            marginLeft: 'auto', fontSize: 11, padding: '2px 8px',
+            cursor: forkIds.length === 0 ? 'not-allowed' : 'pointer',
+            opacity: forkIds.length === 0 ? 0.45 : 1
+          }}
         >
-          全部展开
-        </button>
-        <button
-          onClick={() => setCollapsed(new Set(forkIds))}
-          style={{ fontSize: 11, padding: '2px 8px', cursor: 'pointer' }}
-        >
-          全部折叠
+          {allCollapsed ? '全部展开' : '全部折叠'}
         </button>
       </div>
       <div style={{ fontSize: 11, color: '#999', marginBottom: 6 }}>
@@ -264,7 +266,7 @@ export default function TreeView({ game }: { game: Game }) {
       <div
         ref={listRef}
         style={{
-          height: 280, overflow: 'auto', border: '1px solid #e2e2e2', borderRadius: 6,
+          height, overflow: 'auto', border: '1px solid #e2e2e2', borderRadius: 6,
           padding: '8px 10px', background: '#fcfcfc', fontSize: 12.5
         }}
       >

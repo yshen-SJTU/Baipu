@@ -19,6 +19,15 @@
       /* 去掉浏览器默认边距，避免 100vh 布局产生页面级滚动条 */
       html, body, #root { height: 100%; margin: 0; padding: 0; }
       body { overflow: hidden; background: #fff; }
+
+      /* 将军印章弹出动画 */
+      @keyframes check-pop {
+        0% { opacity: 0; transform: scale(0.55) rotate(-10deg); }
+        14% { opacity: 1; transform: scale(1.06) rotate(-5deg); }
+        24% { transform: scale(1) rotate(-5deg); }
+        78% { opacity: 1; transform: scale(1) rotate(-5deg); }
+        100% { opacity: 0; transform: scale(1.12) rotate(-5deg); }
+      }
     </style>
   </head>
   <body>

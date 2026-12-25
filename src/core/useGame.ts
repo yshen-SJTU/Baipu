@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import { createInitialPieces } from './board';
 import { Piece, Pos, MoveRecord, Camp, PieceType, Checkpoint } from './types';
 import { isInCheck, applyMove, isLegalMove } from './rules';
-import { NotationStyle, buildNotationEntries, buildNodeNotations, parseChineseNotation } from './notation';
+import { NotationStyle, buildNotationEntries, buildNodeNotations, parseNotation } from './notation';
 import { evaluateStatus } from './status';
 import { buildChildIndex, buildPath, pathMoves, branchesOf, newestChain, computeCheckpointParents } from './tree';
 import { roundOfHand } from './notation';
@@ -16,6 +16,8 @@ interface Internal {
   checkpoints: Checkpoint[];
   notationStyle: NotationStyle;
   selected: Pos | null;
+  /** 是否有未保存（未导出）的落子或备注变更 */
+  dirty: boolean;
 }
 
 const EMPTY: Internal = {
@@ -23,7 +25,8 @@ const EMPTY: Internal = {
   currentId: null,
   checkpoints: [],
   notationStyle: 'chinese',
-  selected: null
+  selected: null,
+  dirty: false
 };
 
 /** 按着法序列重放得到局面 */
@@ -47,7 +50,7 @@ function attachParents(list: Checkpoint[], nodes: Record<string, MoveRecord>): C
 
 export function useGame() {
   const [state, setState] = useState<Internal>(EMPTY);
-  const { nodes, currentId, checkpoints, notationStyle, selected } = state;
+  const { nodes, currentId, checkpoints, notationStyle, selected, dirty } = state;
 
   const initialPieces = useMemo(() => createInitialPieces(), []);
 
@@ -137,7 +140,8 @@ export function useGame() {
         ...prev,
         nodes: { ...prev.nodes, [uid]: node },
         currentId: uid,
-        selected: null
+        selected: null,
+        dirty: true
       };
     });
 
@@ -186,7 +190,8 @@ export function useGame() {
         created = next;
         return {
           ...prev,
-          checkpoints: prev.checkpoints.map(c => (c.id === same.id ? next : c))
+          checkpoints: prev.checkpoints.map(c => (c.id === same.id ? next : c)),
+          dirty: true
         };
       }
       const cp: Checkpoint = {
@@ -202,13 +207,13 @@ export function useGame() {
       };
       created = cp;
       // 父子关系由「棋谱前缀」统一推导，与记录顺序无关
-      return { ...prev, checkpoints: attachParents([...prev.checkpoints, cp], prev.nodes) };
+      return { ...prev, checkpoints: attachParents([...prev.checkpoints, cp], prev.nodes), dirty: true };
     });
     return { checkpoint: created, duplicated };
   }, [initialPieces, nodeNotations]);
 
   const removeCheckpoint = useCallback((id: string) => {
-    setState(prev => ({ ...prev, checkpoints: prev.checkpoints.filter(c => c.id !== id) }));
+    setState(prev => ({ ...prev, checkpoints: prev.checkpoints.filter(c => c.id !== id), dirty: true }));
   }, []);
 
   const renameCheckpoint = useCallback((id: string, label: string) => {
@@ -216,8 +221,14 @@ export function useGame() {
       ...prev,
       checkpoints: prev.checkpoints.map(c =>
         c.id === id ? { ...c, label: label.trim() || c.label } : c
-      )
+      ),
+      dirty: true
     }));
+  }, []);
+
+  /** 标记为已保存（导出或保存成功后调用） */
+  const markSaved = useCallback(() => {
+    setState(prev => (prev.dirty ? { ...prev, dirty: false } : prev));
   }, []);
 
   const setNotationStyle = useCallback((s: NotationStyle) => {
@@ -240,20 +251,26 @@ export function useGame() {
     checkpoints
   });
 
+  /**
+   * 导出记谱文本：使用当前选择的记谱风格（所见即所得）。
+   * 四种风格（中文 / ICCS / 英文 / 坐标）均可被本软件重新导入，往返一致。
+   */
   const exportNotation = () => {
     const lines: string[] = [];
-    for (let i = 0; i < viewMoves.length; i += 2) {
+    for (let i = 0; i < notations.length; i += 2) {
       lines.push(`${notations[i] ?? ''} ${notations[i + 1] ?? ''}`.trim());
     }
     return lines.join('\n');
   };
 
+  /** 导出 PGN：标准标签头 + 记谱正文（跟随当前记谱风格） */
   const exportPGN = () => {
     const resultTag = status.result === 'red_win' ? '1-0'
       : status.result === 'black_win' ? '0-1'
       : status.result === 'draw' ? '1/2-1/2' : '*';
     const header = [
       '[Event "中国象棋"]',
+      '[GameType "Chinese Chess"]',
       `[Date "${new Date().toISOString().slice(0, 10)}"]`,
       '[Red "红方"]',
       '[Black "黑方"]',
@@ -274,7 +291,8 @@ export function useGame() {
         checkpoints: Array.isArray(data.checkpoints)
           ? attachParents(data.checkpoints as Checkpoint[], imported)
           : prev.checkpoints,
-        selected: null
+        selected: null,
+        dirty: false
       }));
       return;
     }
@@ -293,13 +311,16 @@ export function useGame() {
         nodes: built,
         currentId: parent,
         notationStyle: data.notationStyle ?? prev.notationStyle,
-        selected: null
+        selected: null,
+        dirty: false
       };
     });
   };
 
-  const importNotation = (text: string) => {
-    const { moves: parsed, pieces: board } = parseChineseNotation(text, initialPieces);
+  /** 导入记谱文本：返回解析到手数与无法识别的记法数；解析不出任何着法时不改动当前棋局 */
+  const importNotation = (text: string): { parsed: number; skipped: number } => {
+    const { moves: parsed, pieces: board, skipped } = parseNotation(text, initialPieces);
+    if (parsed.length === 0) return { parsed: 0, skipped };
     setState(prev => {
       const built: Record<string, MoveRecord> = {};
       let parent: string | null = null;
@@ -308,9 +329,10 @@ export function useGame() {
         built[uid] = { ...mv, uid, parentId: parent, step: i + 1 };
         parent = uid;
       });
-      return { ...prev, nodes: built, currentId: parent, selected: null };
+      return { ...prev, nodes: built, currentId: parent, selected: null, dirty: false };
     });
     void board;
+    return { parsed: parsed.length, skipped };
   };
 
   const reset = useCallback(() => {
@@ -375,6 +397,8 @@ export function useGame() {
     mainLine: viewLine,
     viewLine,
     currentId,
+    dirty,
+    markSaved,
     currentStep,
     totalSteps,
     totalRounds,

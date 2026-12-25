@@ -171,6 +171,15 @@ export function parseNum(s: string): number {
 
 const MOVE_TOKEN_RE = /^(前|后)?([将帅士仕象相马车炮卒兵])([0-9]+|[一二三四五六七八九十]+)?(平|进|退|移)?([0-9]+|[一二三四五六七八九十]+)?/;
 
+/** ICCS 记谱：起点 + 终点，如 H2E2（红大写、黑小写） */
+const ICCS_TOKEN_RE = /^([a-iA-I])([0-9])-?([a-iA-I])([0-9])$/;
+
+/** 英文记谱：棋子字母 + 起点 + 可选吃子标记 + 终点，如 CH3E3 / CH3xE3 / ch3xe3（黑方全小写） */
+const WESTERN_TOKEN_RE = /^([KABNRCP])([A-I])(\d{1,2})(x?)-?([A-I])(\d{1,2})$/i;
+
+/** 坐标记谱：棋子 + 起点 + 终点，如 炮2,3→5,3（支持 →、×、- 等连接符） */
+const COORD_TOKEN_RE = /^([将帅士仕象相马车炮卒兵])(\d{1,2}),(\d{1,2})([→×-])(-?)(\d{1,2}),(\d{1,2})$/;
+
 /** 中文记谱解析结果 */
 export interface ParsedMove {
   prefix?: string;
@@ -199,15 +208,111 @@ export function parseMoveToken(token: string): ParsedMove | null {
   };
 }
 
+/** 归一化棋子类型，使红黑同名棋子可比较（帅/将、仕/士、相/象、兵/卒） */
+function normalizeType(t: PieceType): string {
+  switch (t) {
+    case '帅': return '将';
+    case '仕': return '士';
+    case '相': return '象';
+    case '兵': return '卒';
+    default: return t;
+  }
+}
+
+/** 英文记谱：字母 → 归一化棋子类型 */
+const WESTERN_PIECE_BY_LETTER: Record<string, string> = {
+  K: '将', A: '士', B: '象', N: '马', R: '车', C: '炮', P: '卒'
+};
+
+/** 坐标记谱：行列 → 棋盘坐标。坐标以行棋方视角给出 */
+function coordToPos(col: number, row: number, camp: Camp): Pos {
+  return camp === 'red'
+    ? { x: 9 - col, y: 10 - row }
+    : { x: col - 1, y: row - 1 };
+}
+
+/** 已确定起终点的着法 */
+interface AbsoluteMove {
+  from: Pos;
+  to: Pos;
+  /** 记法中给出的棋子类型（若有），用于校验 */
+  expectType?: string;
+  /** 是否吃子；undefined 表示该记法不携带吃子信息（如 ICCS） */
+  capture?: boolean;
+}
+
 /**
- * 按中文记谱回放棋谱。
- * 通过枚举合法着法反推目标坐标，可正确处理进/退/平、吃子、前后区分与歧义消解。
+ * 解析「坐标明确」的记法（ICCS / 英文 / 坐标）。
+ * 这类记法直接给出起点与终点，无需枚举合法着法。
  */
-export function parseChineseNotation(text: string, initial: Piece[]): { moves: MoveRecord[]; pieces: Piece[] } {
-  const tokens = text.split(/\s+/).filter(t => t && !/^\d+\.$/.test(t) && !/^\[.*\]$/.test(t));
+function parseAbsoluteToken(token: string, camp: Camp): AbsoluteMove | null {
+  const coord = token.match(COORD_TOKEN_RE);
+  if (coord) {
+    return {
+      from: coordToPos(Number(coord[2]), Number(coord[3]), camp),
+      to: coordToPos(Number(coord[6]), Number(coord[7]), camp),
+      expectType: normalizeType(coord[1] as PieceType),
+      capture: coord[4] === '×'
+    };
+  }
+
+  const western = token.match(WESTERN_TOKEN_RE);
+  if (western) {
+    return {
+      from: {
+        x: western[2].toLowerCase().charCodeAt(0) - 97,
+        y: 10 - Number(western[3])
+      },
+      to: {
+        x: western[5].toLowerCase().charCodeAt(0) - 97,
+        y: 10 - Number(western[6])
+      },
+      expectType: WESTERN_PIECE_BY_LETTER[western[1].toUpperCase()],
+      capture: western[4].toLowerCase() === 'x'
+    };
+  }
+
+  const iccs = token.match(ICCS_TOKEN_RE);
+  if (iccs) {
+    return {
+      from: {
+        x: iccs[1].toLowerCase().charCodeAt(0) - 97,
+        y: 9 - Number(iccs[2])
+      },
+      to: {
+        x: iccs[3].toLowerCase().charCodeAt(0) - 97,
+        y: 9 - Number(iccs[4])
+      }
+      // ICCS 不含吃子标记，capture 留空表示不做吃子校验
+    };
+  }
+
+  return null;
+}
+
+/**
+ * 按记谱回放棋谱（自动识别中文 / ICCS / 英文 / 坐标四种风格）。
+ *
+ * - 中文记谱通过枚举合法着法反推目标坐标，可正确处理进/退/平、吃子、前后区分与歧义消解
+ * - ICCS / 英文 / 坐标记谱直接给出起点与终点，按坐标还原并校验合法性
+ *
+ * skipped 为「无法识别或无法还原」的记法数量，用于向用户提示导入结果。
+ */
+export function parseNotation(
+  text: string,
+  initial: Piece[]
+): { moves: MoveRecord[]; pieces: Piece[]; skipped: number } {
+  const tokens = text
+    .split(/\r?\n/)
+    .filter(line => !/^\s*\[[^\]]*\]\s*$/.test(line)) // 去掉 PGN 标签行
+    .join(' ')
+    .split(/\s+/)
+    .map(t => t.replace(/^\d+\.+/, '')) // 去掉 "1." / "1..." 着法序号
+    .filter(t => t && !/^\[.*\]$/.test(t) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t));
   let pieces = initial.map(p => ({ ...p, pos: { ...p.pos } }));
   const moves: MoveRecord[] = [];
   let camp: Camp = 'red';
+  let skipped = 0;
 
   const frontMost = (list: Piece[]) =>
     camp === 'red'
@@ -220,8 +325,42 @@ export function parseChineseNotation(text: string, initial: Piece[]): { moves: M
 
   for (let idx = 0; idx < tokens.length; idx++) {
     const token = tokens[idx];
+
+    // 优先尝试坐标明确的记法（ICCS / 英文 / 坐标）
+    const absolute = parseAbsoluteToken(token, camp);
+    if (absolute) {
+      const piece = pieces.find(p => p.pos.x === absolute.from.x && p.pos.y === absolute.from.y);
+      const target = pieces.find(p => p.pos.x === absolute.to.x && p.pos.y === absolute.to.y);
+      const typeOk = !absolute.expectType ||
+        (piece ? normalizeType(piece.type) === absolute.expectType : false);
+      const campOk = !!piece && piece.camp === camp;
+      const legal = !!piece && isLegalMove(pieces, piece, absolute.to);
+      const captureOk = absolute.capture === undefined
+        ? true
+        : absolute.capture ? !!target : !target;
+
+      if (!piece || !typeOk || !campOk || !legal || !captureOk) {
+        skipped++;
+        continue;
+      }
+
+      pieces = pieces.filter(q => q.id !== piece.id && !(q.pos.x === absolute.to.x && q.pos.y === absolute.to.y));
+      pieces.push({ ...piece, pos: { ...absolute.to } });
+      moves.push({
+        step: idx + 1,
+        player: camp,
+        pieceType: piece.type,
+        from: absolute.from,
+        to: absolute.to,
+        notation: token
+      });
+      camp = camp === 'red' ? 'black' : 'red';
+      continue;
+    }
+
+    // 中文记谱：枚举合法着法反推坐标
     const parsed = parseMoveToken(token);
-    if (!parsed) continue;
+    if (!parsed) { skipped++; continue; }
     const { prefix, pieceType, fromFile, moveType, toNum, capture } = parsed;
 
     let candidates = pieces.filter(p => p.camp === camp && p.type === pieceType);
@@ -281,7 +420,7 @@ export function parseChineseNotation(text: string, initial: Piece[]): { moves: M
       pieces = pieces.filter(q => q.id !== piece.id && !(q.pos.x === to.x && q.pos.y === to.y));
       pieces.push({ ...piece, pos: { ...to } });
       moves.push({
-        step: Math.floor(idx / 2) + 1,
+        step: idx + 1,
         player: camp,
         pieceType,
         from,
@@ -289,19 +428,12 @@ export function parseChineseNotation(text: string, initial: Piece[]): { moves: M
         notation: token
       });
     } else {
-      moves.push({
-        step: Math.floor(idx / 2) + 1,
-        player: camp,
-        pieceType,
-        from: { x: 0, y: 0 },
-        to: { x: 0, y: 0 },
-        notation: token
-      });
+      skipped++;
     }
     camp = camp === 'red' ? 'black' : 'red';
   }
 
-  return { moves, pieces };
+  return { moves, pieces, skipped };
 }
 
 export interface NotationEntry {
